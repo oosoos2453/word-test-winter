@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<!-- crome용: 겨울방학 단어시험 선생님 화면 (GitHub Pages). 비밀 키는 주소의 #key= 로만 받고 이 파일에는 넣지 않는다. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>선생님용 현황판</title>
+<style>
+  * { box-sizing:border-box; }
+  body { font-family:'Malgun Gothic',Arial,sans-serif; max-width:1000px; margin:30px auto; padding:0 16px; color:#2E3440; }
+  h2, h3 { color:#4472C4; }
+  button { padding:8px 16px; font-size:14px; background:#4472C4; color:#fff; border:none; border-radius:6px; cursor:pointer; margin:0 6px 8px 0; }
+  button.red { background:#c0392b; }
+  button.on { background:#1e7e34; } button.off { background:#ccc; color:#555; }
+  .box { background:#f7f9fc; border:1px solid #dbe4f5; border-radius:8px; padding:16px; margin-bottom:20px; }
+  textarea { width:100%; min-height:100px; font-size:14px; padding:8px; border-radius:6px; border:1px solid #ccc; }
+  .note { font-size:13px; color:#555; margin:4px 0 8px; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { border:1px solid #ddd; padding:8px; text-align:center; vertical-align:top; }
+  th { background:#4472C4; color:#fff; }
+  .pass { color:#1e7e34; font-weight:bold; } .fail { color:#c0392b; font-weight:bold; }
+  .line { text-align:left; padding:2px 0; }
+  a.grade { color:#c0392b; font-weight:bold; cursor:pointer; text-decoration:underline; }
+  .q { border:1px solid #ddd; border-radius:8px; padding:14px; margin-bottom:12px; line-height:1.8; overflow-wrap:anywhere; }
+  label { margin-right:16px; }
+  .error { background:#f8d7da; color:#721c24; padding:14px; border-radius:8px; }
+</style>
+</head>
+<body>
+<h2 id="title">선생님용 현황판</h2>
+<div id="error"></div>
+
+<div id="main" hidden>
+  <div class="box">
+    <h3 style="margin-top:0">🧑‍🎓 시험 볼 수 있는 학생 명단</h3>
+    <p class="note">여기에 등록된 이름만 학생 화면에서 시험을 볼 수 있습니다. 한 줄에 이름 하나씩 입력하세요.</p>
+    <textarea id="roster" placeholder="예)&#10;홍길동&#10;김민수"></textarea>
+    <button id="saveRoster">명단 저장</button> <span id="rosterMsg" class="note"></span>
+  </div>
+  <p class="note" id="info"></p>
+  <p class="note">🔒 단원 옆 버튼으로 학생에게 공개할 단원을 관리하세요.</p>
+  <button id="reload">새로고침</button>
+  <div id="units"></div>
+  <div class="box" style="margin-top:28px">
+    <h3 style="margin-top:0">🛠 유지보수 (문제 있을 때만 사용)</h3>
+    <p class="note">"트리거가 너무 많습니다" 오류가 뜰 때만 눌러주세요.</p>
+    <button id="cleanup">채점 완료된 시험 트리거 정리 (안전)</button>
+    <button id="force" class="red">전체 트리거 강제 정리 (진행중 시험 포함, 주의)</button>
+    <div id="cleanupMsg" class="note"></div>
+  </div>
+</div>
+
+<div id="grading" hidden>
+  <button id="back">← 현황판으로</button>
+  <h3>주관식 채점</h3>
+  <p id="gradeInfo"></p>
+  <div id="questions"></div>
+  <button id="saveGrade">저장</button> <span id="gradeMsg" class="note"></span>
+</div>
+
+<script>
+const APIS = {
+  "3": "https://script.google.com/macros/s/AKfycbzL1yf-vdDxxOr7QnKCH4sDQ0LZsF5HFbz_W498KQuoPRW76DhS1LKbJgF0CA4r3f_u/exec",
+  "4": "https://script.google.com/macros/s/AKfycbzOTvZkN2gOpgJNxQ_Gbc6CyfGG2imuev0JTc0YQPhSHZ2NppaiInn5hSh5Z4iIPMJH/exec",
+  "5": "https://script.google.com/macros/s/AKfycbzf1Jie73g8_HGlYYkLCU9wr_AVOFAmyynToamJn4awvs6cYfj91nazCKyBnIa7JVxC/exec"
+};
+const GRADE = new URLSearchParams(location.search).get("g");
+const KEY = new URLSearchParams(location.hash.slice(1)).get("key");
+const $ = id => document.getElementById(id);
+let formId = null;
+let attempt = null;
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+async function api(action, payload) {
+  const res = await fetch(APIS[GRADE], {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: action, key: KEY, payload: payload || {} })
+  });
+  const body = await res.json();
+  if (body.apiError) throw new Error(body.apiError);
+  return body.data;
+}
+function showError(text) {
+  $("error").className = "error";
+  $("error").textContent = text;
+}
+// 버튼을 누르는 동안 비활성화하고, 실패하면 옆에 이유를 보여준다
+async function run(button, msgEl, work) {
+  if (button) button.disabled = true;
+  if (msgEl) msgEl.textContent = "처리 중...";
+  try {
+    const text = await work();
+    if (msgEl) msgEl.textContent = text || "";
+  } catch (e) {
+    if (msgEl) msgEl.textContent = "오류: " + e.message; else showError("오류: " + e.message);
+  }
+  if (button) button.disabled = false;
+}
+
+function attemptLine(a) {
+  const score = a.status === "completed" ? esc(a.score) + "점 (" + (a.passed ? "통과" : "재시험") + ")" : "채점중";
+  const link = a.needsReview ? " <a class='grade' data-form='" + esc(a.formId) + "'>[채점 필요 → 채점하기]</a>" : "";
+  return "<div class='line'>" + esc(a.attemptNumber) + "차: " + score + link + "</div>";
+}
+function unitHtml(u) {
+  let html = "<h3>" + esc(u.label) + " <button class='" + (u.active ? "on" : "off") + "' data-unit='" + esc(u.id) + "' data-active='" + u.active + "'>" +
+    (u.active ? "활성 (클릭하여 잠그기)" : "비활성 (클릭하여 열기)") + "</button></h3>";
+  if (!u.students.length) return html + "<p class='note'>아직 응시 기록이 없습니다.</p>";
+  return html + "<div class='scroll'><table><tr><th>이름</th><th>응시 횟수</th><th>최고 점수</th><th>통과 여부</th><th>회차별 상세</th></tr>" +
+    u.students.map(s => "<tr><td>" + esc(s.name) + "</td><td>" + s.attemptsCount + "</td><td>" + (s.bestScore === "" ? "-" : esc(s.bestScore)) +
+      "</td><td class='" + (s.passed ? "pass'>통과" : "fail'>미통과") + "</td><td>" + s.attempts.map(attemptLine).join("") + "</td></tr>").join("") +
+    "</table></div>";
+}
+async function loadSummary() {
+  const data = await api("summary");
+  $("info").textContent = "합격 기준 " + data.passScore + "/" + data.total + "점 · 최대 " + data.maxAttempts + "회 응시";
+  $("units").innerHTML = data.units.map(unitHtml).join("");
+}
+async function loadRoster() {
+  const names = await api("roster");
+  $("roster").value = names.join("\n");
+  $("rosterMsg").textContent = "현재 등록된 학생: " + names.length + "명";
+  $("saveRoster").disabled = false;
+}
+
+async function openGrading(id) {
+  formId = id;
+  $("main").hidden = true;
+  $("grading").hidden = false;
+  $("questions").innerHTML = "";
+  $("saveGrade").hidden = true;
+  $("gradeInfo").textContent = "불러오는 중...";
+  await run(null, $("gradeMsg"), renderGrading);
+}
+async function renderGrading() {
+  attempt = await api("attempt", { formId: formId });
+  if (attempt.status !== "ok") { $("gradeInfo").textContent = "응시 기록을 찾을 수 없습니다."; return; }
+  $("gradeInfo").innerHTML = "학생: <b>" + esc(attempt.studentId) + "</b> · " + esc(attempt.unitLabel) + " · " + esc(attempt.attemptNumber) +
+    "차 · 점수 " + esc(attempt.score) + " / " + attempt.total + " · <b>" + (attempt.passed ? "통과" : "미통과") + "</b>";
+  const list = attempt.results.filter(r => r.type === "sa");
+  $("questions").innerHTML = list.map(r => "<div class='q'><b>" + r.no + ". " + esc(r.prompt) + "</b><br>학생 답: <b>" + esc(r.studentAnswer || "(무응답)") +
+    "</b><br>정답 예시: <b>" + esc(r.correct) + "</b><br>" +
+    "<label><input type='radio' name='q" + r.no + "' value='true'" + (r.isCorrect ? " checked" : "") + "> 정답으로 인정</label>" +
+    "<label><input type='radio' name='q" + r.no + "' value='false'" + (r.isCorrect ? "" : " checked") + "> 오답 유지</label></div>").join("");
+  $("saveGrade").hidden = !list.length;
+}
+
+$("saveRoster").onclick = () => run($("saveRoster"), $("rosterMsg"), async () => {
+  const names = $("roster").value.split("\n").map(s => s.trim()).filter(Boolean);
+  const saved = await api("saveRoster", { names: names });
+  $("roster").value = saved.join("\n");
+  return "저장 완료 (" + saved.length + "명)";
+});
+$("reload").onclick = () => run($("reload"), null, loadSummary);
+$("units").onclick = e => {
+  const t = e.target;
+  if (t.dataset.form) return openGrading(t.dataset.form);
+  if (t.dataset.unit) run(t, null, async () => {
+    await api("setUnit", { unitId: t.dataset.unit, active: t.dataset.active !== "true" });
+    await loadSummary();
+  });
+};
+$("back").onclick = () => {
+  $("grading").hidden = true;
+  $("main").hidden = false;
+  run(null, null, loadSummary);
+};
+$("saveGrade").onclick = () => run($("saveGrade"), $("gradeMsg"), async () => {
+  const overrides = {};
+  document.querySelectorAll("#questions input:checked").forEach(i => overrides[i.name.slice(1)] = i.value === "true");
+  const res = await api("grade", { formId: formId, overrides: overrides });
+  if (res.status !== "ok") throw new Error("저장 실패");
+  await renderGrading();
+  return "저장되었습니다. 최종 점수: " + res.score + " (" + (res.passed ? "통과" : "미통과") + ")";
+});
+function cleanup(button, action) {
+  run(button, $("cleanupMsg"), async () => {
+    const res = await api(action);
+    return "삭제됨: " + res.deleted + "개 · 남은 트리거: " + res.remaining + "개";
+  });
+}
+$("cleanup").onclick = () => cleanup($("cleanup"), "cleanup");
+$("force").onclick = () => {
+  if (confirm("진행 중인 시험은 제출해도 자동 채점이 안 될 수 있습니다. 정리할까요?")) cleanup($("force"), "forceCleanup");
+};
+window.addEventListener("hashchange", () => location.reload());
+
+(async () => {
+  if (!APIS[GRADE] || !KEY) return showError("저장해 둔 선생님용 전체 주소로 열어 주세요.");
+  $("title").textContent = document.title = "초등 " + GRADE + "학년 선생님용 현황판";
+  $("saveRoster").disabled = true; // 명단을 읽기 전에 빈 명단을 저장하지 않도록
+  try {
+    await loadRoster();
+    $("main").hidden = false;
+    await loadSummary();
+  } catch (e) {
+    showError("오류: " + e.message);
+  }
+})();
+</script>
+</body>
+</html>
