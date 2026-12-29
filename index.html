@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<!-- crome용: 겨울방학 단어시험 학생 화면 (GitHub Pages) -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>단어시험</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --primary:#4C6FFF; --teal:#14B8A6; --amber:#F59E0B; --red:#EF4444; --ink:#2E3440; --ink-light:#6B7280;
+          --line:#E3E6ED; --bg:#F4F6FA; --font:'Gothic A1','Malgun Gothic',sans-serif; }
+  * { box-sizing:border-box; }
+  html, body { width:100%; overflow-x:hidden; -webkit-text-size-adjust:100%; }
+  body { font-family:var(--font); background:var(--bg); margin:0; padding:20px; font-size:16px; color:var(--ink); }
+  .card { max-width:520px; margin:0 auto; background:#fff; border:1px solid var(--line); border-radius:16px; padding:24px;
+          box-shadow:0 4px 14px rgba(20,24,40,0.06); }
+  h1 { font-size:20px; margin:0 0 6px; }
+  .sub { font-size:13px; color:var(--ink-light); margin:0 0 16px; line-height:1.6; }
+  input[type=text] { width:100%; padding:12px 14px; font-size:16px; font-family:var(--font); border-radius:10px; border:1px solid var(--line); }
+  .radio-item { display:flex; align-items:center; gap:8px; padding:12px; border:1px solid var(--line); border-radius:10px; margin-top:6px; font-size:15px; }
+  .radio-item.locked { background:#F5F6F8; color:#9AA1AE; }
+  button, a.btn { display:block; width:100%; font-family:var(--font); font-weight:700; font-size:16px; text-align:center; text-decoration:none;
+          border:none; border-radius:12px; padding:14px 18px; min-height:48px; margin-top:10px; cursor:pointer; }
+  .primary { background:var(--primary); color:#fff; }
+  .go { background:var(--teal); color:#fff; }
+  .plain { background:#fff; color:var(--ink); border:1px solid var(--line) !important; }
+  button:disabled { background:#C7CCD6; color:#fff; cursor:not-allowed; }
+  .msg { margin-top:14px; padding:12px 14px; border-radius:10px; font-size:14px; line-height:1.6; }
+  .msg.info { background:#EEF2FF; border-left:4px solid var(--primary); }
+  .msg.warn { background:#FFF7E8; border-left:4px solid var(--amber); }
+  .msg.error { background:#FDECEC; border-left:4px solid var(--red); }
+  .banner { margin-top:12px; padding:16px; border-radius:12px; text-align:center; font-size:20px; font-weight:800; }
+  .banner.pass { background:#EAFBF6; border-left:4px solid var(--teal); }
+  .banner.fail { background:#FDECEC; border-left:4px solid var(--red); }
+  .score { text-align:center; font-size:14px; color:var(--ink-light); margin:8px 0; }
+  .q { border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:8px; font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
+  .q.wrong { background:#FFF7E8; }
+  .o { color:#0E9488; font-weight:800; } .x { color:var(--red); font-weight:800; }
+</style>
+</head>
+<body>
+<div style="position:fixed; bottom:4px; right:6px; font-size:10px; color:#d1d5db; pointer-events:none;">crome</div>
+<div class="card">
+  <h1 id="title">📝 단어시험</h1>
+  <div id="view"></div>
+</div>
+
+<script>
+const APIS = {
+  "3": "https://script.google.com/macros/s/AKfycbzL1yf-vdDxxOr7QnKCH4sDQ0LZsF5HFbz_W498KQuoPRW76DhS1LKbJgF0CA4r3f_u/exec",
+  "4": "https://script.google.com/macros/s/AKfycbzOTvZkN2gOpgJNxQ_Gbc6CyfGG2imuev0JTc0YQPhSHZ2NppaiInn5hSh5Z4iIPMJH/exec",
+  "5": "https://script.google.com/macros/s/AKfycbzf1Jie73g8_HGlYYkLCU9wr_AVOFAmyynToamJn4awvs6cYfj91nazCKyBnIa7JVxC/exec"
+};
+const params = new URLSearchParams(location.search);
+const GRADE = params.get("g");
+const view = document.getElementById("view");
+let timer = null;
+let screenNo = 0; // 화면이 바뀐 뒤에 늦게 도착한 응답은 버린다
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function store(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem(key) || "";
+    localStorage.setItem(key, value);
+  } catch (e) { return ""; }
+}
+async function callApi(action, payload) {
+  const res = await fetch(APIS[GRADE], {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: action, payload: payload || {} })
+  });
+  const data = await res.json();
+  if (data && data.apiError) throw new Error(data.apiError);
+  return data;
+}
+function message(kind, html) {
+  const box = document.getElementById("msg");
+  box.className = "msg " + kind;
+  box.innerHTML = html;
+}
+function newScreen() {
+  clearTimeout(timer);
+  return ++screenNo;
+}
+
+// ---------- 첫 화면 ----------
+async function showHome() {
+  const me = newScreen();
+  history.replaceState(null, "", "?g=" + GRADE);
+  view.innerHTML = "<div class='msg info'>불러오는 중...</div>";
+  let info;
+  try { info = await callApi("getInfo"); }
+  catch (e) { return showError(e, showHome); }
+  if (me !== screenNo) return;
+
+  const firstOpen = info.units.find(u => u.active);
+  const saved = store("unit" + GRADE);
+  const pick = info.units.some(u => u.active && u.id === saved) ? saved : (firstOpen ? firstOpen.id : "");
+  view.innerHTML =
+    "<p class='sub'>이름을 입력하고 단원을 고른 뒤 시험을 시작하세요.<br>" + info.total + "문제 중 " + info.passScore + "개 이상 맞으면 통과입니다.</p>" +
+    "<input type='text' id='name' placeholder='이름을 입력하세요' autocomplete='off' value='" + esc(store("name")) + "'>" +
+    info.units.map(u =>
+      "<label class='radio-item" + (u.active ? "" : " locked") + "'><input type='radio' name='unit' value='" + u.id + "'" +
+      (u.id === pick ? " checked" : "") + (u.active ? "" : " disabled") + "> " + esc(u.label) + (u.active ? "" : " · 잠김") + "</label>"
+    ).join("") +
+    "<button class='primary' id='startBtn'>시험 응시</button>" +
+    "<button class='plain' id='checkBtn'>내 결과 보기</button>" +
+    "<div id='msg'></div>";
+  document.getElementById("startBtn").onclick = () => withInput((name, unit) => startTest(name, unit, "startBtn"));
+  document.getElementById("checkBtn").onclick = () => withInput(checkResult);
+}
+
+function withInput(fn) {
+  const name = document.getElementById("name").value.trim();
+  const checked = document.querySelector("input[name=unit]:checked");
+  if (!name) return message("warn", "이름을 입력해 주세요.");
+  if (!checked) return message("warn", "열려 있는 단원이 없습니다. 선생님께 문의해 주세요.");
+  store("name", name);
+  store("unit" + GRADE, checked.value);
+  fn(name, checked.value);
+}
+
+async function startTest(name, unit, buttonId) {
+  const me = screenNo;
+  const btn = document.getElementById(buttonId);
+  btn.disabled = true;
+  message("warn", "⏳ 시험 문제를 만들고 있습니다. 최대 1분 정도 걸립니다. <b>이 화면을 닫지 말고</b> 기다려 주세요.");
+  let res;
+  try { res = await callApi("requestTest", { studentId: name, unitId: unit }); }
+  catch (e) {
+    if (me !== screenNo) return;
+    btn.disabled = false;
+    return message("error", "오류: " + esc(e.message) + "<br>'시험 응시'를 다시 누르면 만들던 시험지가 이어집니다.");
+  }
+  if (me !== screenNo) return;
+  if (res.status !== "ok") {
+    btn.disabled = false;
+    return message(res.status === "passed" ? "info" : "warn", esc(res.message));
+  }
+  btn.style.display = "none";
+  message("info", esc(res.message) + "<br>아래 버튼을 눌러 시험지를 여세요. 답안을 제출한 뒤 이 화면으로 돌아오면 결과가 나옵니다." +
+    "<a class='btn go' id='openForm' target='_blank' rel='noopener' href='" + esc(res.url) + "'>📄 시험지 열기</a>");
+  document.getElementById("openForm").onclick = () => setTimeout(() => showResult(res.formId), 500);
+}
+
+async function checkResult(name, unit) {
+  const me = screenNo;
+  message("info", "확인 중...");
+  try {
+    const res = await callApi("getLatestFormId", { studentId: name, unitId: unit });
+    if (me !== screenNo) return;
+    if (!res.formId) return message("warn", "이 단원의 응시 기록이 없습니다. '시험 응시'를 먼저 눌러주세요.");
+    showResult(res.formId);
+  } catch (e) { if (me === screenNo) message("error", "오류: " + esc(e.message)); }
+}
+
+// ---------- 결과 화면 ----------
+async function showResult(formId) {
+  const me = newScreen();
+  history.replaceState(null, "", "?g=" + GRADE + "&formId=" + encodeURIComponent(formId));
+  if (!document.getElementById("result")) view.innerHTML = "<div id='result'><div class='msg info'>채점 상태를 확인하는 중입니다...</div></div>";
+  let res;
+  try { res = await callApi("getAttemptResult", { formId: formId }); }
+  catch (e) { if (me === screenNo) showError(e, () => showResult(formId)); return; }
+  if (me !== screenNo) return;
+  const box = document.getElementById("result");
+  const home = "<button class='plain' id='homeBtn'>처음으로</button>";
+
+  if (res.status === "notfound") {
+    box.innerHTML = "<div class='msg warn'>" + esc(res.message) + "</div>" + home;
+  } else if (res.status === "grading") {
+    box.innerHTML = "<div class='msg info'>⏳ 아직 제출 전이거나 채점 중입니다. 제출하면 자동으로 결과가 나옵니다.</div>" +
+      "<a class='btn go' target='_blank' rel='noopener' href='" + esc(res.formUrl) + "'>📄 시험지 열기</a>" + home;
+    timer = setTimeout(() => showResult(formId), 4000);
+  } else {
+    box.innerHTML =
+      "<div class='score'>" + esc(res.unitLabel) + " · " + esc(res.studentId) + " · " + esc(res.attemptNumber) + "차</div>" +
+      "<div class='banner " + (res.passed ? "pass" : "fail") + "'>" + (res.passed ? "🎉 통과!" : "재시험 필요") + "</div>" +
+      "<div class='score'>점수 " + res.score + " / " + res.total + " (통과 기준 " + res.passScore + "점)</div>" +
+      (res.needsReview ? "<div class='msg warn'>주관식 일부가 오답 처리되었습니다. 선생님 확인 후 점수가 바뀔 수 있습니다.</div>" : "") +
+      res.results.map(r =>
+        "<div class='q" + (r.isCorrect ? "" : " wrong") + "'><span class='" + (r.isCorrect ? "o'>O" : "x'>X") + "</span> " +
+        r.no + ". " + esc(r.prompt) + "<br>내 답: " + esc(r.studentAnswer || "(무응답)") +
+        (r.isCorrect ? "" : "<br>정답: <b>" + esc(r.correct) + "</b>") + "</div>"
+      ).join("") +
+      (res.passed ? "" : res.canRetake
+        ? "<button class='primary' id='retakeBtn'>재시험 응시</button>"
+        : "<div class='msg warn'>" + esc(res.retakeBlockedMessage) + "</div>") +
+      "<div id='msg'></div>" + home;
+    const retake = document.getElementById("retakeBtn");
+    if (retake) retake.onclick = () => startTest(res.studentId, res.unit, "retakeBtn");
+  }
+  document.getElementById("homeBtn").onclick = showHome;
+}
+
+function showError(e, retry) {
+  view.innerHTML = "<div class='msg error'>연결에 실패했습니다: " + esc(e.message) + "</div><button class='primary' id='retryBtn'>다시 시도</button>";
+  document.getElementById("retryBtn").onclick = () => { view.innerHTML = ""; retry(); };
+}
+
+if (APIS[GRADE]) {
+  document.title = "초등 " + GRADE + "학년 단어시험";
+  document.getElementById("title").textContent = "📝 초등 " + GRADE + "학년 단어시험";
+  if (params.get("formId")) showResult(params.get("formId")); else showHome();
+} else {
+  view.innerHTML = "<p class='sub'>학년을 선택하세요.</p>" +
+    Object.keys(APIS).map(g => "<a class='btn primary' href='?g=" + g + "'>초등 " + g + "학년</a>").join("");
+}
+</script>
+</body>
+</html>
