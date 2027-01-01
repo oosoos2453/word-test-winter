@@ -193,7 +193,7 @@ window.addEventListener("hashchange", () => location.reload());
 
 (async () => {
   if (!APIS[GRADE] || !KEY) return showError("저장해 둔 선생님용 전체 주소로 열어 주세요.");
-  $("title").textContent = document.title = "초등 " + GRADE + "학년 선생님용 현황판";
+  $("title").textContent = document.title = "초등 " + (Number(GRADE) + 1) + "학년 선생님용 현황판";
   $("saveRoster").disabled = true; // 명단을 읽기 전에 빈 명단을 저장하지 않도록
   try {
     await loadRoster();

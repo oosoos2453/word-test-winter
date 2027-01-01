@@ -205,12 +205,12 @@ function showError(e, retry) {
 }
 
 if (APIS[GRADE]) {
-  document.title = "초등 " + GRADE + "학년 단어시험";
-  document.getElementById("title").textContent = "📝 초등 " + GRADE + "학년 단어시험";
+  document.title = "초등 " + (Number(GRADE) + 1) + "학년 단어시험";
+  document.getElementById("title").textContent = "📝 초등 " + (Number(GRADE) + 1) + "학년 단어시험";
   if (params.get("formId")) showResult(params.get("formId")); else showHome();
 } else {
   view.innerHTML = "<p class='sub'>학년을 선택하세요.</p>" +
-    Object.keys(APIS).map(g => "<a class='btn primary' href='?g=" + g + "'>초등 " + g + "학년</a>").join("");
+    Object.keys(APIS).map(g => "<a class='btn primary' href='?g=" + g + "'>초등 " + (Number(g) + 1) + "학년</a>").join("");
 }
 </script>
 </body>
